@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SimpleCAD · 需求规划</title>
+<style>
+*{box-sizing:border-box}body{margin:6vh auto;padding:0 5%;max-width:1050px;background:#f2f5f8;color:#163043;font:16px/1.65 system-ui}
+section{background:white;border:1px solid #dae3ea;border-radius:14px;padding:24px;margin:18px 0}
+textarea{width:100%;font:inherit;padding:12px;border:1px solid #abc;border-radius:8px}
+button,a{font:inherit;display:inline-block;background:#07665f;color:white;border:0;padding:8px 18px;border-radius:7px;margin:8px 10px 0 0;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}#reset{background:#46586a}small{color:#476071}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+#message{color:#984719}img{max-width:100%;max-height:220px;display:block}input{max-width:100%}
+</style>
+<small>SIMPLECAD　 /　 PROJECT 3</small>
+<h1>建模需求与任务规划</h1>
+<section>
+<form id="form">
+<textarea id="query" rows="3" required maxlength="2000" placeholder="例如，做一块长 12 cm、宽 60 mm 的矩形板"></textarea>
+<p><input type="file" id="drawing" accept="image/png,image/jpeg"></p>
+<img id="preview" alt="">
+<small>PNG / JPEG，最多 4 MiB。提交后需求和图纸会发送至 DeepSeek。后续对话只保留上一版结构化设计。</small><br>
+<button>提交需求</button><button id="reset" type="button">新任务</button>
+</form>
+<p role="status" id="message"></p>
+</section>
+<section id="panel" hidden>
+<small id="stats"></small><h2 id="title"></h2><pre id="details"></pre>
+<button id="build" hidden>确认参数并生成模型</button><div id="files"></div>
+</section>
+<script>
+const el=id=>document.getElementById(id)
+let previous=null, spec=null
+el('reset').onclick=()=>location.reload()
+el('drawing').onchange=()=>{
+  const file=el('drawing').files[0]
+  el('preview').src=file?URL.createObjectURL(file):''
+}
+async function post(endpoint,body){
+  const res=await fetch('/api/v1/'+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  const data=await res.json()
+  if(!res.ok) throw Error(data.error.message)
+  return data
+}
+async function task(fn){
+  document.querySelectorAll('button,input,textarea').forEach(b=>b.disabled=true)
+  el('message').textContent='正在处理…'
+  el('files').replaceChildren()
+  try{await fn()}catch(e){el('message').textContent=e.message+' 本轮未完成。'}
+  finally{document.querySelectorAll('button,input,textarea').forEach(b=>b.disabled=false)}
+}
+el('form').onsubmit=e=>{
+  e.preventDefault()
+  task(async()=>{
+    el('panel').hidden=true
+    const file=el('drawing').files[0]
+    if(file?.size>4194304) throw Error('图片超过 4 MiB。')
+    const image=file?await new Promise((resolve,reject)=>{
+      const reader=new FileReader()
+      reader.onload=()=>resolve(reader.result)
+      reader.onerror=()=>reject(Error('读图失败'))
+      reader.readAsDataURL(file)
+    }):null
+    const r=await post('plan',{prompt:el('query').value,previous,image})
+    previous=r.design
+    spec=r.spec
+    el('title').textContent={ready:'请确认尺寸',planned:'规划已完成，当前执行器暂不支持该结构',clarify:'请补充条件'}[r.status]
+    el('details').textContent=[...previous.questions,'',...previous.features.map(f=>f.name+' ['+f.source+'] '+JSON.stringify(f.dimensions)),'',...r.steps].join('\n')
+    el('stats').textContent=r.engine+' · mm · '+r.elapsed_ms+' ms · 输入 / 输出 Token '+(r.usage.prompt_tokens??'—')+' / '+(r.usage.completion_tokens??'—')
+    el('build').hidden=!spec
+    el('panel').hidden=false
+    el('form').reset()
+    el('preview').removeAttribute('src')
+    el('query').placeholder='在此补充或修改，如“厚度改成 8 mm，其他保持不变”'
+    el('message').textContent='已保留本轮参数。可继续修改，换零件请点新任务。'
+  })
+}
+el('build').onclick=()=>task(async()=>{
+  const r=await post('rebuild',spec)
+  el('message').textContent=r.cad_mode==='real'?'已导出模型，尚未做独立几何验收。':'演示模式，文件为固定样例。'
+  for(const [fmt,url] of Object.entries(r.files)){
+    const a=document.createElement('a')
+    a.href=url
+    a.textContent='下载 '+fmt.toUpperCase()
+    el('files').append(a)
+  }
+})
+</script></html>

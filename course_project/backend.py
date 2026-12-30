@@ -1,5 +1,7 @@
 """B owns HTTP orchestration and downloadable artifacts."""
 import logging
+import os
+from .planning import PlanRequest, plan, parse_box
 from uuid import UUID
 from pydantic import ValidationError
 from starlette.applications import Starlette
@@ -43,6 +45,20 @@ async def health(request):
     return JSONResponse({"status": "ok", "schema_version": "1.0",
                          "ai_mode": settings.ai_mode, "cad_mode": settings.cad_mode,
                          "real_ai_available": request.app.state.ai_parser is not None})
+
+
+async def planning_page(request):
+    return FileResponse(ROOT / "plan.html")
+
+
+async def planning_api(request):
+    try:
+        data = PlanRequest.model_validate(await request.json())
+    except (ValueError, TypeError):
+        return error("INVALID_REQUEST", "请检查需求、上一轮设计或图片格式与大小。", 422)
+    if request.app.state.settings.ai_mode != "real":
+        return error("AI_DISABLED", "请以 AI_MODE=real 启动规划服务。", 503)
+    return JSONResponse(await run_in_threadpool(plan, data))
 
 
 async def build(request: Request):
@@ -95,12 +111,16 @@ async def file(request):
 
 def create_app(settings: Settings | None = None, ai_parser: Parser | None = None):
     app = Starlette(routes=[Route("/health", health),
+        Route("/plan", planning_page),
+        Route("/api/v1/plan", planning_api, methods=["POST"]),
         Route("/api/v1/generate", build, methods=["POST"]),
         Route("/api/v1/rebuild", build, methods=["POST"]),
         Route("/api/v1/files/{model_id}/{format}", file)],
         exception_handlers={ServiceError: service_error, HTTPException: http_error, Exception: unexpected_error})
     app.state.settings = settings or Settings.from_env()
     app.state.ai_parser = ai_parser
+    if ai_parser is None and app.state.settings.ai_mode == "real" and os.getenv("DEEPSEEK_API_KEY"):
+        app.state.ai_parser = parse_box
     return app
 
 

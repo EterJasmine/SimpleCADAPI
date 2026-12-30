@@ -129,7 +129,8 @@ def test_unexpected_error(client, monkeypatch):
 
 
 @pytest.mark.parametrize("cad_mode", ["mock", "real"])
-def test_real_ai_explicitly_unimplemented(tmp_path, cad_mode):
+def test_real_ai_without_configuration(tmp_path, cad_mode, monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     with TestClient(backend.create_app(Settings(ai_mode="real", cad_mode=cad_mode, output_dir=tmp_path))) as client:
         assert_error(client.post("/api/v1/generate", json={"prompt":"demo"}), 501, "AI_NOT_IMPLEMENTED")
         # Rebuild bypasses AI even when no real parser is installed.
