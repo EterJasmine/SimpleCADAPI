@@ -1,5 +1,7 @@
 # 小组公共工程 V0.2.0
 
+新增 [A 部分需求规划、图文建模与复测说明](PLANNING.md)。在仓库根目录执行 `pwsh -File .\course_project\start-plan.ps1`，打开 http://127.0.0.1:8013/plan 。下文保留公共基线的启动方式。
+
 小组仓库：https://github.com/EterJasmine/SimpleCADAPI 。老师仓库仅作为上游读取，不向其推送。
 上游源码基线：`389d430667679d5fda3188956b023542aa4237f2`，SDK 2.3.0.post1。
 公共集成分支：`develop`，本版标识：`course-v0.2.0`。原始基线 `course-v0.1.0` / `aaabdaf` 保留。

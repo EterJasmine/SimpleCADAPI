@@ -1,7 +1,9 @@
 """B owns HTTP orchestration and downloadable artifacts."""
 import logging
 import os
-from .planning import PlanRequest, plan, parse_box
+from .planning import Design, PlanRequest, plan, parse_box
+from .plan_runner import execute
+from .plan_tools import Clarify
 from uuid import UUID
 from pydantic import ValidationError
 from starlette.applications import Starlette
@@ -49,6 +51,25 @@ async def health(request):
 
 async def planning_page(request):
     return FileResponse(ROOT / "plan.html")
+
+
+async def confirm_plan(request):
+    settings = request.app.state.settings
+    if settings.cad_mode != "real":
+        return error("CAD_DISABLED", "确认建模需要 CAD_MODE=real。", 503)
+    try:
+        design = Design.model_validate(await request.json())
+    except (ValueError, TypeError):
+        return error("INVALID_REQUEST", "请提交完整的设计参数。", 422)
+    try:
+        report = await run_in_threadpool(execute, design, settings.output_dir)
+    except Clarify as exc:
+        return error("NOT_EXECUTABLE", str(exc), 422)
+    except Exception:
+        logging.exception("Plan build failed")
+        return error("PLAN_BUILD_FAILED", "SCA 构造、导出或 STEP 回读未通过，请核对参数。", 422)
+    files = {fmt: f"/api/v1/files/{report['model_id']}/{fmt}" for fmt in ("step", "stl", "design", "report")}
+    return JSONResponse(dict(**report, files=files))
 
 
 async def planning_api(request):
@@ -101,18 +122,21 @@ async def file(request):
     except ValueError:
         return error("MODEL_NOT_FOUND", "模型不存在。", 404)
     fmt = request.path_params["format"]
-    if fmt not in {"step", "stl"}:
+    artifacts = {"step": "model.step", "stl": "model.stl", "design": "design.json", "report": "report.json"}
+    if fmt not in artifacts:
         return error("FILE_NOT_FOUND", "不支持的文件格式。", 404)
-    target = request.app.state.settings.output_dir / model_id / f"model.{fmt}"
+    target = request.app.state.settings.output_dir / model_id / artifacts[fmt]
     if not target.is_file():
         return error("FILE_NOT_FOUND", "模型文件不存在。", 404)
-    return FileResponse(target, filename=f"{model_id}.{fmt}", media_type="application/octet-stream")
+    name = f"{model_id}.{fmt}" if fmt in {"step", "stl"} else f"{model_id}-{target.name}"
+    return FileResponse(target, filename=name, media_type="application/octet-stream")
 
 
 def create_app(settings: Settings | None = None, ai_parser: Parser | None = None):
     app = Starlette(routes=[Route("/health", health),
         Route("/plan", planning_page),
         Route("/api/v1/plan", planning_api, methods=["POST"]),
+        Route("/api/v1/plan/build", confirm_plan, methods=["POST"]),
         Route("/api/v1/generate", build, methods=["POST"]),
         Route("/api/v1/rebuild", build, methods=["POST"]),
         Route("/api/v1/files/{model_id}/{format}", file)],

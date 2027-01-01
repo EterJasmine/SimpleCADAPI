@@ -5,11 +5,14 @@ API 默认 http://127.0.0.1:8000 。原有合法请求保持兼容，长度 mm�
 | 方法 | 路径 | 作用 |
 | --- | --- | --- |
 | GET | /health | 模式及 real_ai_available；status=ok 只表示服务响应，不代表真实 AI 已接入 |
+| GET | /plan | 规划页面，独立启动时使用 8013 端口 |
+| POST | /api/v1/plan | 图文规划、多轮追问、变更摘要与可执行参数，详见 [规划接口](PLANNING.md) |
+| POST | /api/v1/plan/build | 传入已确认的 design，在真实模式下重算孔位、建模并回读 STEP |
 | POST | /api/v1/generate | GenerateRequest：`{"prompt":"生成长方体"}` |
 | POST | /api/v1/rebuild | ModelSpec，见 mock/model_spec.json；跳过 AI |
-| GET | /api/v1/files/{model_id}/{format} | 下载 stl 或 step |
+| GET | /api/v1/files/{model_id}/{format} | 下载 stl 或 step，规划执行结果还可下载 design 和 report |
 
-目前只支持 box。parameters 的 length/width/height 为 JSON 数字（拒绝字符串及布尔值），范围 (0,10000]，拒绝未知字段；prompt 去除首尾空白后为 1–2000 字符。
+原 generate 和 rebuild 接口只支持 box。parameters 的 length/width/height 为 JSON 数字（拒绝字符串及布尔值），范围 (0,10000]，拒绝未知字段；prompt 去除首尾空白后为 1–2000 字符。
 schema_version 默认 1.0，unit 默认 mm，保持已有请求兼容。
 
 ## 成功响应 GenerateResponse

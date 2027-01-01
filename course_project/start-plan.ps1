@@ -20,7 +20,7 @@ try {
     $env:AI_MODE = 'real'
     $env:CAD_MODE = 'real'
     if ($Verify) {
-        & $python -m course_project.verify_plan
+        & $python -X utf8 -m course_project.verify_plan
     } else {
         Write-Host 'http://127.0.0.1:8013/plan'
         & $python -m uvicorn course_project.backend:app --host 127.0.0.1 --port 8013
